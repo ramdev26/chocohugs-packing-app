@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Packing Report — ChocHugs UK</title>
+  <!-- Shopify App Bridge (embeds this page inside the Shopify admin) -->
+  <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+      background: #f1f2f4;
+      min-height: 100vh;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      background: #fff;
+      border-bottom: 1px solid #e1e3e5;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .topbar h1 { font-size: 18px; font-weight: 700; color: #1a1a1a; }
+    .topbar .sub { font-size: 12px; color: #6d7175; margin-top: 2px; }
+
+    /* ── Filters ── */
+    .filters {
+      background: #fff;
+      border-bottom: 1px solid #e1e3e5;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .filters label { font-size: 13px; color: #6d7175; font-weight: 500; }
+    .filters select,
+    .filters input[type="date"] {
+      padding: 6px 10px;
+      border: 1px solid #c9cccf;
+      border-radius: 6px;
+      font-size: 13px;
+      color: #202223;
+      background: #fff;
+    }
+
+    /* ── Buttons ── */
+    .btn {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity .15s;
+    }
+    .btn:hover   { opacity: .85; }
+    .btn:disabled { opacity: .4; cursor: default; }
+    .btn-primary { background: #008060; color: #fff; }
+    .btn-csv     { background: #005e4c; color: #fff; }
+    .btn-default { background: #fff; color: #202223; border: 1px solid #c9cccf; }
+
+    /* ── Stats ── */
+    .stats { display: flex; gap: 12px; padding: 16px 20px; flex-wrap: wrap; }
+    .stat  {
+      background: #fff;
+      border: 1px solid #e1e3e5;
+      border-radius: 8px;
+      padding: 12px 20px;
+      text-align: center;
+      min-width: 90px;
+    }
+    .stat .num { font-size: 24px; font-weight: 800; color: #008060; }
+    .stat .lbl { font-size: 11px; color: #6d7175; margin-top: 2px; }
+
+    /* ── State boxes ── */
+    .state {
+      margin: 30px 20px;
+      background: #fff;
+      border: 1px solid #e1e3e5;
+      border-radius: 8px;
+      padding: 48px;
+      text-align: center;
+      color: #6d7175;
+    }
+    .state .icon { font-size: 44px; margin-bottom: 12px; }
+    .state h2    { font-size: 16px; color: #202223; margin-bottom: 6px; }
+    .state p     { font-size: 13px; }
+    .spinner {
+      display: inline-block; width: 32px; height: 32px;
+      border: 3px solid #e1e3e5; border-top-color: #008060;
+      border-radius: 50%; animation: spin .8s linear infinite;
+      margin-bottom: 12px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Table ── */
+    .table-wrap {
+      margin: 0 20px 24px;
+      background: #fff;
+      border: 1px solid #e1e3e5;
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+    thead tr { background: #f6f6f7; }
+    thead th {
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 600;
+      color: #6d7175;
+      white-space: nowrap;
+      border-bottom: 1px solid #e1e3e5;
+    }
+    tbody tr.group-row td {
+      padding: 6px 12px;
+      font-weight: 700;
+      font-size: 12px;
+      color: #005e4c;
+      background: #f0faf7;
+      border-top: 2px solid #b5e0d5;
+      border-bottom: 1px solid #e1e3e5;
+    }
+    tbody tr.item-row:hover { background: #f9fafb; }
+    tbody td { padding: 10px 12px; border-bottom: 1px solid #f1f2f4; vertical-align: middle; }
+
+    .badge {
+      display: inline-block; padding: 3px 8px;
+      border-radius: 10px; font-size: 11px; font-weight: 600;
+    }
+    .b-yes  { background: #d4f0e0; color: #1c6641; }
+    .b-no   { background: #f1f2f4; color: #6d7175; }
+    .b-card { background: #e3f1df; color: #1c6641; text-transform: capitalize; }
+    .b-none { background: #f1f2f4; color: #b5b9bc; font-style: italic; }
+    .qty    { display: inline-block; background: #008060; color: #fff; border-radius: 10px; padding: 2px 8px; font-weight: 700; font-size: 11px; min-width: 24px; text-align: center; }
+
+    .msg-cell  { max-width: 180px; word-break: break-word; color: #6d7175; font-size: 12px; }
+    .note-cell { max-width: 160px; word-break: break-word; color: #9a9fa4; font-size: 11px; }
+    .dim       { color: #c9cccf; }
+
+    @media print {
+      .filters, .topbar .actions { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Top bar ── -->
+<div class="topbar">
+  <div>
+    <h1>📦 Packing Report</h1>
+    <div class="sub" id="subtitle">Live orders from chocohugsuk.myshopify.com</div>
+  </div>
+  <div class="actions" style="display:flex;gap:8px">
+    <button class="btn btn-csv"     id="btnCSV"   onclick="downloadCSV()" disabled>⬇ Download CSV</button>
+    <button class="btn btn-default" onclick="window.print()">🖨 Print</button>
+  </div>
+</div>
+
+<!-- ── Filters ── -->
+<div class="filters">
+  <label>Status</label>
+  <select id="fStatus">
+    <option value="unfulfilled">Unfulfilled</option>
+    <option value="all">All orders</option>
+  </select>
+  <label>From</label>
+  <input type="date" id="fFrom">
+  <label>To</label>
+  <input type="date" id="fTo">
+  <button class="btn btn-primary" onclick="loadOrders()">Load orders</button>
+  <button class="btn btn-default" onclick="loadOrders()">↻ Refresh</button>
+</div>
+
+<!-- ── Stats ── -->
+<div class="stats" id="statsRow" style="display:none">
+  <div class="stat"><div class="num" id="sOrders">0</div><div class="lbl">Orders</div></div>
+  <div class="stat"><div class="num" id="sItems">0</div><div class="lbl">Items</div></div>
+  <div class="stat"><div class="num" id="sCards">0</div><div class="lbl">Greeting Cards</div></div>
+  <div class="stat"><div class="num" id="sRibbons">0</div><div class="lbl">Ribbon & Bow</div></div>
+</div>
+
+<!-- ── States ── -->
+<div class="state" id="stateReady">
+  <div class="icon">📋</div>
+  <h2>Ready</h2>
+  <p>Click <strong>Load orders</strong> to generate the packing report.</p>
+</div>
+
+<div class="state" id="stateLoading" style="display:none">
+  <div class="spinner"></div>
+  <h2>Fetching orders…</h2>
+</div>
+
+<div class="state" id="stateEmpty" style="display:none">
+  <div class="icon">✅</div>
+  <h2>No unfulfilled orders</h2>
+  <p>Everything is fulfilled, or no orders match your filter.</p>
+</div>
+
+<div class="state" id="stateError" style="display:none">
+  <div class="icon">⚠️</div>
+  <h2 id="errTitle">Something went wrong</h2>
+  <p id="errMsg"></p>
+</div>
+
+<!-- ── Table ── -->
+<div class="table-wrap" id="tableWrap" style="display:none">
+  <table>
+    <thead>
+      <tr>
+        <th>Order #</th>
+        <th>Date</th>
+        <th>Customer</th>
+        <th>Product</th>
+        <th>Qty</th>
+        <th>Greeting Card</th>
+        <th>Ribbon & Bow</th>
+        <th>Personal Message</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<script>
+  // ── Helpers ─────────────────────────────────────────────────────────────────
+
+  const KNOWN = new Set(['greeting card','card','card type','ribbon & bow','ribbon','bow','personal message','message']);
+
+  function getCard(attrs) {
+    if (!Array.isArray(attrs)) return '';
+    const explicit = attrs.find(a => ['greeting card','card','card type'].includes((a.key||'').toLowerCase().trim()));
+    if (explicit) return explicit.value || '';
+    const swatch = attrs.find(a => (a.key||'').toLowerCase().startsWith('image-swatches'));
+    return swatch ? swatch.value || '' : '';
+  }
+
+  function getRibbon(attrs) {
+    if (!Array.isArray(attrs)) return 'No';
+    const prop = attrs.find(a => ['ribbon & bow','ribbon','bow'].includes((a.key||'').toLowerCase().trim()));
+    if (!prop) return 'No';
+    const v = (prop.value || '').toLowerCase().trim();
+    return (v === '' || v === 'no' || v === 'false') ? 'No' : 'Yes';
+  }
+
+  function getMessage(attrs) {
+    if (!Array.isArray(attrs)) return '';
+    const prop = attrs.find(a => ['personal message','message'].includes((a.key||'').toLowerCase().trim()));
+    return prop ? prop.value || '' : '';
+  }
+
+  function getOther(attrs) {
+    if (!Array.isArray(attrs)) return '';
+    return attrs
+      .filter(a => !KNOWN.has((a.key||'').toLowerCase().trim()))
+      .filter(a => !(a.key||'').startsWith('_'))
+      .filter(a => !(a.key||'').toLowerCase().startsWith('image-swatches'))
+      .map(a => `${a.key}: ${a.value}`)
+      .join(' | ');
+  }
+
+  function fmtDate(iso) {
+    if (!iso) return '';
+    const [y,m,d] = iso.slice(0,10).split('-');
+    return `${d}/${m}/${y}`;
+  }
+
+  function esc(s) {
+    return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function show(id) {
+    ['stateReady','stateLoading','stateEmpty','stateError','tableWrap'].forEach(s => {
+      document.getElementById(s).style.display = s === id ? '' : 'none';
+    });
+    document.getElementById('statsRow').style.display = id === 'tableWrap' ? '' : 'none';
+  }
+
+  // ── Load orders ──────────────────────────────────────────────────────────────
+
+  let currentOrders = [];
+
+  async function loadOrders() {
+    show('stateLoading');
+    document.getElementById('btnCSV').disabled = true;
+
+    const status = document.getElementById('fStatus').value;
+    const from   = document.getElementById('fFrom').value;
+    const to     = document.getElementById('fTo').value;
+    let url = `/api/orders?status=${status}`;
+    if (from) url += `&from=${from}`;
+    if (to)   url += `&to=${to}`;
+
+    try {
+      const res  = await fetch(url);
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error);
+      currentOrders = json.orders;
+      render(json.orders);
+      document.getElementById('subtitle').textContent =
+        `Updated ${new Date().toLocaleTimeString('en-GB')} · chocohugsuk.myshopify.com`;
+    } catch(err) {
+      show('stateError');
+      document.getElementById('errTitle').textContent = 'Could not load orders';
+      document.getElementById('errMsg').textContent   = err.message;
+    }
+  }
+
+  // ── Render table ──────────────────────────────────────────────────────────────
+
+  function render(orders) {
+    if (!orders.length) { show('stateEmpty'); return; }
+
+    let items = 0, cards = 0, ribbons = 0, html = '';
+
+    for (const o of orders) {
+      const customer = [o.billingAddress?.firstName, o.billingAddress?.lastName].filter(Boolean).join(' ') || o.email || '—';
+      html += `<tr class="group-row"><td colspan="9">${esc(o.name)} · ${esc(customer)} · ${fmtDate(o.createdAt)}</td></tr>`;
+
+      for (const { node: li } of (o.lineItems?.edges || [])) {
+        const attrs  = li.customAttributes || [];
+        const card   = getCard(attrs);
+        const ribbon = getRibbon(attrs);
+        const msg    = getMessage(attrs);
+        const other  = getOther(attrs);
+
+        items += li.quantity;
+        if (card && card.toLowerCase() !== 'none') cards++;
+        if (ribbon === 'Yes') ribbons++;
+
+        const cardBadge   = (!card || card.toLowerCase() === 'none')
+          ? `<span class="badge b-none">None</span>`
+          : `<span class="badge b-card">${esc(card)}</span>`;
+        const ribbonBadge = ribbon === 'Yes'
+          ? `<span class="badge b-yes">Yes</span>`
+          : `<span class="badge b-no">No</span>`;
+        const noteHtml = [
+          o.note ? esc(o.note) : '',
+          other  ? `<em style="font-size:11px;color:#c9cccf">${esc(other)}</em>` : ''
+        ].filter(Boolean).join('<br>') || `<span class="dim">—</span>`;
+
+        html += `<tr class="item-row">
+          <td><strong>${esc(o.name)}</strong></td>
+          <td style="white-space:nowrap">${fmtDate(o.createdAt)}</td>
+          <td>${esc(customer)}</td>
+          <td>${esc(li.title)}${li.sku ? `<br><small style="color:#9a9fa4">${esc(li.sku)}</small>` : ''}</td>
+          <td style="text-align:center"><span class="qty">${li.quantity}</span></td>
+          <td>${cardBadge}</td>
+          <td>${ribbonBadge}</td>
+          <td class="msg-cell">${msg ? esc(msg) : '<span class="dim">—</span>'}</td>
+          <td class="note-cell">${noteHtml}</td>
+        </tr>`;
+      }
+    }
+
+    document.getElementById('tbody').innerHTML = html;
+    document.getElementById('sOrders').textContent  = orders.length;
+    document.getElementById('sItems').textContent   = items;
+    document.getElementById('sCards').textContent   = cards;
+    document.getElementById('sRibbons').textContent = ribbons;
+    show('tableWrap');
+    document.getElementById('btnCSV').disabled = false;
+  }
+
+  // ── Download CSV ──────────────────────────────────────────────────────────────
+
+  function cell(v) {
+    const s = String(v == null ? '' : v);
+    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? '"' + s.replace(/"/g,'""') + '"' : s;
+  }
+
+  function downloadCSV() {
+    const headers = ['Order #','Date','Customer','Product','SKU','Qty','Greeting Card','Ribbon & Bow','Personal Message','Other Options','Order Notes','Status'];
+    const rows = [headers.map(cell).join(',')];
+
+    for (const o of currentOrders) {
+      const customer = [o.billingAddress?.firstName, o.billingAddress?.lastName].filter(Boolean).join(' ') || o.email || '';
+      for (const { node: li } of (o.lineItems?.edges || [])) {
+        const attrs = li.customAttributes || [];
+        rows.push([
+          o.name, fmtDate(o.createdAt), customer,
+          li.title, li.sku || '', li.quantity,
+          getCard(attrs) || 'None', getRibbon(attrs),
+          getMessage(attrs), getOther(attrs), o.note || '',
+          li.fulfillmentStatus || 'unfulfilled',
+        ].map(cell).join(','));
+      }
+    }
+
+    const blob = new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = 'packing-report-' + new Date().toISOString().slice(0,10) + '.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // Auto-load on open
+  window.addEventListener('load', loadOrders);
+</script>
+</body>
+</html>

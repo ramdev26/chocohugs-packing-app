@@ -23,7 +23,7 @@ const TOKEN_FILE  = path.join(__dirname, '.shopify-token');
 // Checks env var first (set this after first install), falls back to file.
 
 function saveToken(token) {
-  fs.writeFileSync(TOKEN_FILE, token, 'utf8');
+  try { fs.writeFileSync(TOKEN_FILE, token, 'utf8'); } catch { /* read-only fs (Vercel) — use env var */ }
 }
 
 function loadToken() {
@@ -65,13 +65,37 @@ app.get('/auth/callback', async (req, res) => {
     if (!access_token) throw new Error(error || 'No token returned');
 
     saveToken(access_token);
-    console.log('\n✅ App installed successfully!');
-    console.log('📋 To persist across server restarts, set this env var in Render:');
-    console.log(`   SHOPIFY_ACCESS_TOKEN=${access_token}\n`);
+    console.log(`\n✅ Installed! SHOPIFY_ACCESS_TOKEN=${access_token}\n`);
 
-    // Redirect into embedded app
     const host = Buffer.from(`${shop}/admin`).toString('base64url');
-    res.redirect(`/?shop=${shop}&host=${host}`);
+
+    // If token already in env (re-install), go straight to app
+    if (process.env.SHOPIFY_ACCESS_TOKEN) {
+      return res.redirect(`/?shop=${shop}&host=${host}`);
+    }
+
+    // First install on Vercel: show token so it can be saved as env var
+    res.send(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+      <title>Almost done!</title>
+      <style>
+        body{font-family:Arial,sans-serif;max-width:600px;margin:60px auto;padding:20px;color:#222}
+        h2{color:#008060}
+        .token{background:#f4f4f4;border:1px solid #ccc;border-radius:6px;padding:14px;font-family:monospace;font-size:13px;word-break:break-all;margin:16px 0}
+        .steps{background:#f0faf7;border:1px solid #b5e0d5;border-radius:8px;padding:20px;line-height:2}
+        a.btn{display:inline-block;margin-top:20px;padding:10px 20px;background:#008060;color:#fff;border-radius:6px;text-decoration:none;font-weight:700}
+      </style></head><body>
+      <h2>✅ App installed — one more step</h2>
+      <p>Copy your access token below and save it in Vercel so it persists:</p>
+      <div class="token">${access_token}</div>
+      <div class="steps">
+        <strong>In Vercel:</strong><br>
+        1. Go to your project → <strong>Settings → Environment Variables</strong><br>
+        2. Add <code>SHOPIFY_ACCESS_TOKEN</code> = the token above<br>
+        3. Click <strong>Redeploy</strong> (top right → Deployments → Redeploy)<br>
+        4. Come back and visit <strong>/auth</strong> one more time — you're done!
+      </div>
+      <a class="btn" href="/?shop=${shop}&host=${host}">Open Packing Report now →</a>
+    </body></html>`);
 
   } catch (err) {
     console.error('OAuth error:', err.message);

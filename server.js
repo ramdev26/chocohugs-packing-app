@@ -123,12 +123,14 @@ const ORDER_QUERY = `
           note
           email
           billingAddress { firstName lastName }
-          lineItems(first: 50) {
+          lineItems(first: 100) {
             edges {
               node {
                 title
                 sku
                 quantity
+                variantTitle
+                variant { id }
                 fulfillmentStatus
                 customAttributes { key value }
               }

@@ -145,8 +145,37 @@
     .note-cell { max-width: 160px; word-break: break-word; color: #9a9fa4; font-size: 11px; }
     .dim       { color: #c9cccf; }
 
+    /* ── Compact packing sheet (what the operators actually work from) ── */
+    .sheet-wrap { margin: 0 20px 24px; background:#fff; border:1px solid #e1e3e5; border-radius:8px; padding:14px 16px; }
+    .sheet-title { font-size:15px; font-weight:700; margin-bottom:2px; }
+    .sheet-sub   { font-size:11px; color:#6d7175; margin-bottom:10px; }
+    table.sheet { width:100%; border-collapse:collapse; font-size:13px; min-width:0; }
+    table.sheet th {
+      text-align:left; padding:4px 6px; border-bottom:2px solid #202223;
+      font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:#202223; background:none;
+    }
+    table.sheet td { padding:4px 6px; border-bottom:1px solid #ececec; vertical-align:top; }
+    table.sheet tr.order-start td { border-top:1px solid #b5b9bc; }
+    table.sheet .ord  { font-weight:700; white-space:nowrap; }
+    table.sheet .qty-c{ text-align:center; width:34px; }
+    table.sheet .rib-y{ font-weight:800; color:#0f7a4d; white-space:nowrap; }
+    table.sheet .rib-n{ color:#9a9fa4; }
+    table.sheet .card-c { white-space:nowrap; }
+    table.sheet .warn {
+      background:#fff4e5; color:#a8571a; font-weight:700; font-size:11px;
+    }
+
     @media print {
-      .filters, .topbar .actions { display: none !important; }
+      /* Print only the compact sheet - one dense A4 page of what to pack. */
+      body > *:not(#sheetWrap) { display: none !important; }
+      #sheetWrap { display:block !important; margin:0; border:0; border-radius:0; padding:0; }
+      @page { size: A4 portrait; margin: 10mm; }
+      body { background:#fff; }
+      table.sheet { font-size:10.5px; }
+      table.sheet th, table.sheet td { padding:2.5px 4px; }
+      table.sheet thead { display: table-header-group; }
+      table.sheet tr { page-break-inside: avoid; }
+      table.sheet .rib-y { color:#000; }
     }
   </style>
 </head>
@@ -159,6 +188,7 @@
     <div class="sub" id="subtitle">Live orders from chocohugsuk.myshopify.com</div>
   </div>
   <div class="actions" style="display:flex;gap:8px">
+    <button class="btn btn-default" id="btnView"  onclick="toggleView()">📋 Packing sheet</button>
     <button class="btn btn-csv"     id="btnCSV"   onclick="downloadCSV()" disabled>⬇ Download CSV</button>
     <button class="btn btn-default" onclick="window.print()">🖨 Print</button>
   </div>
@@ -231,25 +261,156 @@
   </table>
 </div>
 
+<!-- ── Compact packing sheet ── -->
+<div class="sheet-wrap" id="sheetWrap" style="display:none">
+  <div class="sheet-title">Packing Sheet</div>
+  <div class="sheet-sub" id="sheetSub"></div>
+  <table class="sheet">
+    <thead>
+      <tr>
+        <th>Order</th>
+        <th class="qty-c">Qty</th>
+        <th>Product</th>
+        <th>Card</th>
+        <th>Ribbon</th>
+      </tr>
+    </thead>
+    <tbody id="sheetBody"></tbody>
+  </table>
+</div>
+
 <script>
   // ── Helpers ─────────────────────────────────────────────────────────────────
 
-  const KNOWN = new Set(['greeting card','card','card type','ribbon & bow','ribbon','bow','personal message','message']);
+  const KNOWN = new Set(['greeting card','corporate card','occasion','card','card type',
+    'ribbon & bow','ribbon','bow','ribbon and bow','personal message','message','linked to']);
 
-  function getCard(attrs) {
-    if (!Array.isArray(attrs)) return '';
-    const explicit = attrs.find(a => ['greeting card','card','card type'].includes((a.key||'').toLowerCase().trim()));
-    if (explicit) return explicit.value || '';
-    const swatch = attrs.find(a => (a.key||'').toLowerCase().startsWith('image-swatches'));
-    return swatch ? swatch.value || '' : '';
+  const RIBBON_SKU = 'RIBBON-BOW-ADDON';
+
+  function isBlank(v) {
+    const s = String(v == null ? '' : v).toLowerCase().trim();
+    return !s || s === 'none' || s === 'no' || s === 'false' || s === '0' || s === 'n/a';
   }
 
-  function getRibbon(attrs) {
-    if (!Array.isArray(attrs)) return 'No';
-    const prop = attrs.find(a => ['ribbon & bow','ribbon','bow'].includes((a.key||'').toLowerCase().trim()));
-    if (!prop) return 'No';
-    const v = (prop.value || '').toLowerCase().trim();
-    return (v === '' || v === 'no' || v === 'false') ? 'No' : 'Yes';
+  function titleCase(s) {
+    return String(s || '').replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim()
+      .split(' ').map(w => w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w).join(' ');
+  }
+
+  function attrGet(attrs, ...keys) {
+    if (!Array.isArray(attrs)) return '';
+    for (const key of keys) {
+      const m = attrs.find(a => (a.key||'').toLowerCase().trim() === key);
+      if (m) return String(m.value == null ? '' : m.value).trim();
+    }
+    return '';
+  }
+
+  function numericId(gid) {
+    const m = String(gid || '').match(/(\d+)\s*$/);
+    return m ? m[1] : '';
+  }
+
+  // The occasion lives under a different key depending on when the order was
+  // placed: "Greeting Card"/"Corporate Card" on older ones, "Occasion" (as a
+  // slug or a title) on newer ones, and nothing at all on some - where only the
+  // variant or product title reveals it.
+  function getCard(li) {
+    const attrs = li.customAttributes || [];
+
+    const direct = attrGet(attrs, 'greeting card', 'occasion', 'card', 'card type');
+    if (!isBlank(direct)) return titleCase(direct);
+
+    const corp = attrGet(attrs, 'corporate card');
+    if (!isBlank(corp)) return titleCase(corp);
+
+    const swatch = attrs.find(a => (a.key||'').toLowerCase().startsWith('image-swatches'));
+    if (swatch && !isBlank(swatch.value)) return titleCase(swatch.value);
+
+    const vt = li.variantTitle || '';
+    if (vt.includes('/')) {
+      const part = vt.split('/').pop().trim();
+      if (!isBlank(part)) return titleCase(part);
+    }
+
+    const m = (li.title || '').match(/"([^"]+)"/);
+    if (m && !isBlank(m[1])) return titleCase(m[1]);
+
+    return 'None';
+  }
+
+  function isRibbonLine(li) {
+    if ((li.sku || '').toUpperCase().trim() === RIBBON_SKU) return true;
+    return /ribbon\s*(&|and)\s*bow\s*add-?on/i.test(li.title || '');
+  }
+
+  // Work out which specific gift box each ribbon belongs to, in priority order:
+  //   1. `_ribbon_for_variant` on the add-on names the exact variant. Orders
+  //      from 5 Sep 2026 onward carry this, so attribution is exact.
+  //   2. A "Ribbon & Bow" property on the box itself (older orders, which have
+  //      no add-on line at all).
+  //   3. A single-box order with an unlinked add-on is unambiguous by
+  //      elimination, so assign it.
+  // Anything still unmatched is genuinely NOT recorded in Shopify - order #1018
+  // has two boxes, one ribbon and no link - so it is reported as unassigned
+  // rather than guessed onto a box, which would risk ribboning the wrong gift.
+  function assignRibbons(order) {
+    const lines  = (order.lineItems?.edges || []).map(e => e.node);
+    const boxes  = lines.filter(li => !isRibbonLine(li));
+    const addons = lines.filter(isRibbonLine);
+
+    const assign = new Map();
+    boxes.forEach(b => assign.set(b, false));
+
+    let unassigned = 0;
+    for (const a of addons) {
+      const lv = attrGet(a.customAttributes, '_ribbon_for_variant');
+      const target = lv && boxes.find(b => numericId(b.variant && b.variant.id) === lv);
+      if (target) { assign.set(target, true); continue; }
+      unassigned += a.quantity || 1;
+    }
+
+    for (const b of boxes) {
+      if (!isBlank(attrGet(b.customAttributes, 'ribbon & bow', 'ribbon', 'bow', 'ribbon and bow'))) {
+        assign.set(b, true);
+      }
+    }
+
+    if (unassigned > 0 && boxes.length === 1) { assign.set(boxes[0], true); unassigned = 0; }
+
+    const addonQty = addons.reduce((s, a) => s + (a.quantity || 1), 0);
+    const count = addonQty > 0 ? addonQty : boxes.filter(b => assign.get(b)).length;
+    return { boxes, assign, unassigned, count, hasRibbon: count > 0 };
+  }
+
+  function getRibbon(li, r) {
+    if (isRibbonLine(li)) return 'Ribbon item';
+    return r.assign.get(li) ? 'Yes' : 'No';
+  }
+
+  // Long catalogue titles are useless on a packing sheet: strip the boilerplate
+  // down to the range and the occasion, e.g. "Galaxy - Thank You".
+  const BOILERPLATE = /\b(chocohugs|chocolate|gift|box|filled|with|selections?|favourites?|block\s*&\s*bar|mixed)\b/gi;
+
+  function tidyName(s) {
+    return String(s || '')
+      .replace(/"[^"]*"/g, ' ')
+      .replace(BOILERPLATE, ' ')
+      .replace(/[()]/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^[\s\-–]+|[\s\-–]+$/g, '')
+      .trim();
+  }
+
+  function shortProduct(li) {
+    const vt = li.variantTitle || '';
+    if (vt.includes('/')) {
+      const parts = vt.split('/');
+      const range = tidyName(parts[0]) || parts[0].trim();
+      const occ   = parts.slice(1).join('/').trim();
+      return occ ? range + ' – ' + occ : range;
+    }
+    return tidyName(li.title) || li.title;
   }
 
   function getMessage(attrs) {
@@ -324,25 +485,32 @@
 
     for (const o of orders) {
       const customer = [o.billingAddress?.firstName, o.billingAddress?.lastName].filter(Boolean).join(' ') || o.email || '—';
-      html += `<tr class="group-row"><td colspan="9">${esc(o.name)} · ${esc(customer)} · ${fmtDate(o.createdAt)}</td></tr>`;
+      const orderRibbon = assignRibbons(o);
+      const ribbonHint  = orderRibbon.count > 0
+        ? ` · <strong>${orderRibbon.count} ribbon${orderRibbon.count > 1 ? 's' : ''} to add</strong>` : '';
+      html += `<tr class="group-row"><td colspan="9">${esc(o.name)} · ${esc(customer)} · ${fmtDate(o.createdAt)}${ribbonHint}</td></tr>`;
+
+      // Counted once per order, not per line - the ribbon belongs to the order.
+      ribbons += orderRibbon.count;
 
       for (const { node: li } of (o.lineItems?.edges || [])) {
         const attrs  = li.customAttributes || [];
-        const card   = getCard(attrs);
-        const ribbon = getRibbon(attrs);
+        const card   = getCard(li);
+        const ribbon = getRibbon(li, orderRibbon);
         const msg    = getMessage(attrs);
         const other  = getOther(attrs);
 
         items += li.quantity;
         if (card && card.toLowerCase() !== 'none') cards++;
-        if (ribbon === 'Yes') ribbons++;
 
         const cardBadge   = (!card || card.toLowerCase() === 'none')
           ? `<span class="badge b-none">None</span>`
           : `<span class="badge b-card">${esc(card)}</span>`;
         const ribbonBadge = ribbon === 'Yes'
           ? `<span class="badge b-yes">Yes</span>`
-          : `<span class="badge b-no">No</span>`;
+          : ribbon === 'Ribbon item'
+            ? `<span class="badge b-card">Ribbon item</span>`
+            : `<span class="badge b-no">No</span>`;
         const noteHtml = [
           o.note ? esc(o.note) : '',
           other  ? `<em style="font-size:11px;color:#c9cccf">${esc(other)}</em>` : ''
@@ -368,8 +536,67 @@
     document.getElementById('sCards').textContent   = cards;
     document.getElementById('sRibbons').textContent = ribbons;
     show('tableWrap');
+    renderSheet(orders);
+    applyView();
     document.getElementById('btnCSV').disabled = false;
   }
+
+  // ── Compact packing sheet ───────────────────────────────────────────────────
+  // One row per gift box. Ribbon add-on lines are folded into the box they
+  // belong to rather than shown as their own row.
+
+  function renderSheet(orders) {
+    let html = '', boxCount = 0, ribbonCount = 0, unassignedOrders = 0;
+
+    for (const o of orders) {
+      const r = assignRibbons(o);
+      ribbonCount += r.count;
+      let first = true;
+
+      for (const li of r.boxes) {
+        const hasRibbon = r.assign.get(li);
+        boxCount += li.quantity;
+        html += `<tr class="${first ? 'order-start' : ''}">
+          <td class="ord">${first ? esc(o.name) : ''}</td>
+          <td class="qty-c">${li.quantity}</td>
+          <td>${esc(shortProduct(li))}</td>
+          <td class="card-c">${esc(getCard(li))}</td>
+          <td class="${hasRibbon ? 'rib-y' : 'rib-n'}">${hasRibbon ? 'YES' : 'No'}</td>
+        </tr>`;
+        first = false;
+      }
+
+      if (r.unassigned > 0) {
+        unassignedOrders++;
+        html += `<tr><td class="ord">${first ? esc(o.name) : ''}</td>
+          <td colspan="4" class="warn">⚠ ${r.unassigned} ribbon${r.unassigned > 1 ? 's' : ''} on this order —
+          which box was not recorded, please check the order</td></tr>`;
+      }
+    }
+
+    document.getElementById('sheetBody').innerHTML =
+      html || '<tr><td colspan="5">No orders.</td></tr>';
+
+    const bits = [
+      orders.length + ' order' + (orders.length === 1 ? '' : 's'),
+      boxCount + ' box' + (boxCount === 1 ? '' : 'es'),
+      ribbonCount + ' ribbon' + (ribbonCount === 1 ? '' : 's')
+    ];
+    if (unassignedOrders) bits.push(unassignedOrders + ' needing a ribbon check');
+    document.getElementById('sheetSub').textContent =
+      bits.join(' · ') + ' · ' + new Date().toLocaleDateString('en-GB');
+  }
+
+  let sheetView = true;   // operators want the compact sheet by default
+
+  function applyView() {
+    const hasData = document.getElementById('tbody').innerHTML !== '';
+    document.getElementById('tableWrap').style.display = (!sheetView && hasData) ? 'block' : 'none';
+    document.getElementById('sheetWrap').style.display = (sheetView && hasData) ? 'block' : 'none';
+    document.getElementById('btnView').textContent = sheetView ? '📊 Full detail' : '📋 Packing sheet';
+  }
+
+  function toggleView() { sheetView = !sheetView; applyView(); }
 
   // ── Download CSV ──────────────────────────────────────────────────────────────
 
@@ -379,20 +606,42 @@
   }
 
   function downloadCSV() {
-    const headers = ['Order #','Date','Customer','Product','SKU','Qty','Greeting Card','Ribbon & Bow','Personal Message','Other Options','Order Notes','Status'];
-    const rows = [headers.map(cell).join(',')];
+    // The CSV mirrors whichever view is on screen: the compact packing sheet
+    // exports the five operator columns, full detail exports everything.
+    const rows = [];
 
-    for (const o of currentOrders) {
-      const customer = [o.billingAddress?.firstName, o.billingAddress?.lastName].filter(Boolean).join(' ') || o.email || '';
-      for (const { node: li } of (o.lineItems?.edges || [])) {
-        const attrs = li.customAttributes || [];
-        rows.push([
-          o.name, fmtDate(o.createdAt), customer,
-          li.title, li.sku || '', li.quantity,
-          getCard(attrs) || 'None', getRibbon(attrs),
-          getMessage(attrs), getOther(attrs), o.note || '',
-          li.fulfillmentStatus || 'unfulfilled',
-        ].map(cell).join(','));
+    if (sheetView) {
+      rows.push(['Order','Qty','Product','Card','Ribbon'].map(cell).join(','));
+      for (const o of currentOrders) {
+        const r = assignRibbons(o);
+        let first = true;
+        for (const li of r.boxes) {
+          rows.push([
+            first ? o.name : '', li.quantity, shortProduct(li),
+            getCard(li), r.assign.get(li) ? 'YES' : 'No'
+          ].map(cell).join(','));
+          first = false;
+        }
+        if (r.unassigned > 0) {
+          rows.push([first ? o.name : '', '', '', '',
+            r.unassigned + ' ribbon(s) - box not recorded, check order'].map(cell).join(','));
+        }
+      }
+    } else {
+      rows.push(['Order #','Date','Customer','Product','SKU','Qty','Greeting Card','Ribbon & Bow','Personal Message','Other Options','Order Notes','Status'].map(cell).join(','));
+      for (const o of currentOrders) {
+        const customer = [o.billingAddress?.firstName, o.billingAddress?.lastName].filter(Boolean).join(' ') || o.email || '';
+        const orderRibbon = assignRibbons(o);
+        for (const { node: li } of (o.lineItems?.edges || [])) {
+          const attrs = li.customAttributes || [];
+          rows.push([
+            o.name, fmtDate(o.createdAt), customer,
+            li.title, li.sku || '', li.quantity,
+            getCard(li), getRibbon(li, orderRibbon),
+            getMessage(attrs), getOther(attrs), o.note || '',
+            li.fulfillmentStatus || 'unfulfilled',
+          ].map(cell).join(','));
+        }
       }
     }
 
